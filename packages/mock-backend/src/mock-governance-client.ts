@@ -17,6 +17,32 @@ function fakeTxHash(): string {
   ).join('');
 }
 
+/**
+ * Rejects seed proposals whose IDs cannot be stored and compared exactly.
+ * Duplicates are rejected rather than silently dropped by the Map.
+ */
+function assertValidSeedIds(proposals: Proposal[]): void {
+  const seen = new Set<number>();
+  for (const p of proposals) {
+    if (!Number.isSafeInteger(p.id) || p.id < 0) {
+      throw new Error(`Invalid proposal id ${p.id}: seed ids must be safe non-negative integers`);
+    }
+    if (seen.has(p.id)) {
+      throw new Error(`Duplicate proposal id ${p.id} in seed proposals`);
+    }
+    seen.add(p.id);
+  }
+}
+
+/** Next free proposal ID. Throws instead of returning an ID that is not a safe integer. */
+function nextProposalId(existing: number[]): number {
+  const next = Math.max(0, ...existing) + 1;
+  if (!Number.isSafeInteger(next)) {
+    throw new Error('Proposal id space exhausted: the next id is not a safe integer');
+  }
+  return next;
+}
+
 function delay(ms = 80): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -41,6 +67,7 @@ export class MockGovernanceClient implements GovernanceClient {
     votingPower?: number;
   }) {
     const seed = options?.proposals ?? SEED_PROPOSALS;
+    assertValidSeedIds(seed);
     this.proposals = new Map(seed.map((p) => [p.id, { ...p }]));
     this.userVotes = new Map();
     this.protocolParams = options?.protocolParams
@@ -126,7 +153,7 @@ export class MockGovernanceClient implements GovernanceClient {
     await delay(300);
 
     const nowSec = Math.floor(Date.now() / 1000);
-    const newId = Math.max(...this.proposals.keys(), 0) + 1;
+    const newId = nextProposalId([...this.proposals.keys()]);
 
     const newProposal: Proposal = {
       id: newId,
