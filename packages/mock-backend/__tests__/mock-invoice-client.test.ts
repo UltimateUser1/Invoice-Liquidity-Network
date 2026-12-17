@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { MockInvoiceClient } from '../src/mock-invoice-client.js';
+import { MockInvoiceClient, UnknownTokenError } from '../src/mock-invoice-client.js';
 import { ALICE, BOB, CAROL, DAVE, EVE, USDC_ID, EURC_ID } from '../src/seed.js';
 
 function makeClient() {
@@ -61,12 +61,25 @@ describe('MockInvoiceClient — token reads', () => {
     expect(meta.contractId).toBe(USDC_ID);
   });
 
-  it('getTokenMetadata returns placeholder for unknown token', async () => {
+  it('getTokenMetadata returns known metadata for EURC', async () => {
+    const client = makeClient();
+    const meta = await client.getTokenMetadata(EURC_ID);
+    expect(meta.symbol).toBe('EURC');
+    expect(meta.contractId).toBe(EURC_ID);
+  });
+
+  it('getTokenMetadata rejects an unknown token without guessing metadata', async () => {
     const client = makeClient();
     const UNKNOWN = 'CUNKNOWNTOKENADDRESSFORTEST000000000000000000000000000000';
-    const meta = await client.getTokenMetadata(UNKNOWN);
-    expect(meta.contractId).toBe(UNKNOWN);
-    expect(meta.decimals).toBe(7);
+    const err = await client.getTokenMetadata(UNKNOWN).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UnknownTokenError);
+    expect((err as UnknownTokenError).contractId).toBe(UNKNOWN);
+    expect((err as Error).message).toContain(UNKNOWN);
+  });
+
+  it('getTokenMetadata does not treat prototype keys as known tokens', async () => {
+    const client = makeClient();
+    await expect(client.getTokenMetadata('constructor')).rejects.toBeInstanceOf(UnknownTokenError);
   });
 
   it('getTokenBalance returns non-zero for seeded address', async () => {
