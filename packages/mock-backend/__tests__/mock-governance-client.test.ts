@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { MockGovernanceClient } from '../src/mock-governance-client.js';
 import { CAROL } from '../src/seed.js';
+import type { Proposal } from '../src/types.js';
 
 function makeClient() {
   return new MockGovernanceClient();
@@ -129,5 +130,73 @@ describe('MockGovernanceClient — createProposal', () => {
     expect(found).not.toBeNull();
     expect(found!.status).toBe('Active');
     expect(found!.proposer).toBe(CAROL);
+  });
+});
+
+describe('MockGovernanceClient — proposal id allocation', () => {
+  function seedProposal(id: number): Proposal {
+    return {
+      id,
+      title: `Seed ${id}`,
+      description: 'Seed proposal',
+      type: 'TextProposal',
+      status: 'Active',
+      proposer: CAROL,
+      createdAt: 1,
+      votingStartsAt: 1,
+      votingEndsAt: 2,
+      votesFor: 0,
+      votesAgainst: 0,
+      votesAbstain: 0,
+      quorumRequired: 100_000,
+    };
+  }
+
+  const create = (client: MockGovernanceClient) =>
+    client.createProposal({ title: 'New', description: 'New', type: 'TextProposal' }, CAROL);
+
+  it('an empty seed starts allocating at 1', async () => {
+    const client = new MockGovernanceClient({ proposals: [] });
+    expect((await create(client)).proposalId).toBe(1);
+  });
+
+  it('allocates the next id after sparse safe seed ids', async () => {
+    const client = new MockGovernanceClient({ proposals: [seedProposal(3), seedProposal(100)] });
+    const { proposalId } = await create(client);
+    expect(proposalId).toBe(101);
+    expect(await client.fetchProposal(101)).not.toBeNull();
+  });
+
+  it('gives every created proposal a distinct id', async () => {
+    const client = new MockGovernanceClient({ proposals: [seedProposal(7)] });
+    const ids = [await create(client), await create(client), await create(client)].map(
+      (r) => r.proposalId
+    );
+    expect(new Set(ids).size).toBe(3);
+    expect(ids).toEqual([8, 9, 10]);
+  });
+
+  it('rejects duplicate seed ids instead of silently dropping one', () => {
+    expect(
+      () => new MockGovernanceClient({ proposals: [seedProposal(2), seedProposal(2)] })
+    ).toThrow(/Duplicate proposal id 2/);
+  });
+
+  it('rejects unsafe and negative seed ids', () => {
+    expect(
+      () => new MockGovernanceClient({ proposals: [seedProposal(Number.MAX_SAFE_INTEGER + 2)] })
+    ).toThrow(/Invalid proposal id/);
+    expect(() => new MockGovernanceClient({ proposals: [seedProposal(-1)] })).toThrow(
+      /Invalid proposal id -1/
+    );
+  });
+
+  it('fails clearly when the next id would not be a safe integer, without changing state', async () => {
+    const client = new MockGovernanceClient({
+      proposals: [seedProposal(Number.MAX_SAFE_INTEGER)],
+    });
+    await expect(create(client)).rejects.toThrow(/id space exhausted/);
+    const proposals = await client.fetchProposals();
+    expect(proposals.map((p) => p.id)).toEqual([Number.MAX_SAFE_INTEGER]);
   });
 });
