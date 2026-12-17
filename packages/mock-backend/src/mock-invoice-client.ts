@@ -20,6 +20,41 @@ import {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+/**
+ * Bounds for submit_invoice, from docs/contracts/invoice-contract.md. Validation
+ * runs before any ID is allocated, so a rejected submission changes nothing.
+ */
+export const MIN_INVOICE_AMOUNT = 1_000_000n; // stroops
+export const MIN_INVOICE_LEAD_SECONDS = 24 * 60 * 60;
+export const MAX_INVOICE_LEAD_SECONDS = 365 * 24 * 60 * 60;
+export const MIN_DISCOUNT_RATE_BPS = 1;
+export const MAX_DISCOUNT_RATE_BPS = 5_000;
+
+function validateSubmitInvoiceArgs(args: SubmitInvoiceArgs, nowSec: number): void {
+  if (args.amount < MIN_INVOICE_AMOUNT) {
+    throw new Error(`InvalidAmount: amount must be at least ${MIN_INVOICE_AMOUNT} stroops`);
+  }
+  if (!Number.isSafeInteger(args.dueDate)) {
+    throw new Error('InvalidDueDate: due date must be a whole Unix timestamp');
+  }
+  const lead = args.dueDate - nowSec;
+  if (lead < MIN_INVOICE_LEAD_SECONDS) {
+    throw new Error('DueDateTooSoon: due date must be at least 24 hours in the future');
+  }
+  if (lead > MAX_INVOICE_LEAD_SECONDS) {
+    throw new Error('DueDateTooFar: due date must be at most 365 days in the future');
+  }
+  if (
+    !Number.isInteger(args.discountRate) ||
+    args.discountRate < MIN_DISCOUNT_RATE_BPS ||
+    args.discountRate > MAX_DISCOUNT_RATE_BPS
+  ) {
+    throw new Error(
+      `InvalidDiscountRate: discount rate must be between ${MIN_DISCOUNT_RATE_BPS} and ${MAX_DISCOUNT_RATE_BPS} bps`
+    );
+  }
+}
+
 function fakeTxHash(): string {
   return Array.from({ length: 32 }, () =>
     Math.floor(Math.random() * 256)
@@ -162,6 +197,7 @@ export class MockInvoiceClient implements InvoiceClient {
 
   async submitInvoice(args: SubmitInvoiceArgs): Promise<SubmittedInvoiceResult> {
     await delay(150);
+    validateSubmitInvoiceArgs(args, Math.floor(Date.now() / 1000));
 
     const nextId = BigInt(this.invoices.size + 1);
     const invoice: Invoice = {
