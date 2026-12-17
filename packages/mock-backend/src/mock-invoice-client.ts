@@ -20,6 +20,20 @@ import {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+/**
+ * Thrown when a token contract ID has no registered metadata. The mock does not
+ * guess a name, symbol or decimal count for such tokens.
+ */
+export class UnknownTokenError extends Error {
+  readonly contractId: string;
+
+  constructor(contractId: string) {
+    super(`Unknown token ${contractId}: no metadata is registered in the mock`);
+    this.name = 'UnknownTokenError';
+    this.contractId = contractId;
+  }
+}
+
 function fakeTxHash(): string {
   return Array.from({ length: 32 }, () =>
     Math.floor(Math.random() * 256)
@@ -110,17 +124,10 @@ export class MockInvoiceClient implements InvoiceClient {
 
   async getTokenMetadata(tokenId: string): Promise<TokenMetadata> {
     await delay();
-    const meta = TOKEN_METADATA_MAP[tokenId];
-    if (meta) {
-      return { contractId: tokenId, ...meta };
+    if (!Object.prototype.hasOwnProperty.call(TOKEN_METADATA_MAP, tokenId)) {
+      throw new UnknownTokenError(tokenId);
     }
-    // Unknown token — return a generic placeholder
-    return {
-      contractId: tokenId,
-      name: 'Unknown Token',
-      symbol: tokenId.slice(0, 4).toUpperCase(),
-      decimals: 7,
-    };
+    return { contractId: tokenId, ...TOKEN_METADATA_MAP[tokenId]! };
   }
 
   async getTokenBalance(address: string, tokenId: string = USDC_ID): Promise<bigint> {
